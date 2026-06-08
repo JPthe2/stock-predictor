@@ -45,7 +45,7 @@ def fetch_data(ticker: str, period: str = '2y') -> pd.Series:
     # --- Essai yfinance ---
     try:
         t = yf.Ticker(ticker)
-        df = t.history(period=period, auto_adjust=True)
+        df = t.history(period=period)
         if df is not None and len(df) >= 100:
             close = df['Close'].squeeze().dropna()
             return close
@@ -154,9 +154,10 @@ def evaluate_model(model: nn.Module, test_dl: DataLoader,
     # Ex: pred_len=10 → on garde les fenêtres 0, 10, 20, 30 ...
     step = PRED_LEN
     pred_curve, actual_curve = [], []
-    for i in range(0, len(preds_r) - step, step):
-        pred_curve.extend(preds_r[i].tolist())     # bloc de PRED_LEN prédictions
-        actual_curve.extend(targets_r[i].tolist()) # bloc de PRED_LEN réels
+    limit = max(0, len(preds_r) - step)
+    for i in range(0, limit, step):
+        pred_curve.extend(preds_r[i].tolist())
+        actual_curve.extend(targets_r[i].tolist())
 
     return {
         'metrics':      {'MAE': round(mae, 4), 'RMSE': round(rmse, 4), 'MAPE': round(mape, 4)},
