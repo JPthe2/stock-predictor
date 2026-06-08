@@ -1,0 +1,640 @@
+{% load static %}
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>StockFormer — Prédiction par Transformers</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Space+Mono:ital,wght@0,400;0,700;1,400&family=Syne:wght@400;700;800&display=swap" rel="stylesheet">
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+<style>
+  :root {
+    --bg:       #080c10;
+    --surface:  #0d1117;
+    --border:   #1e2d3d;
+    --accent:   #00d4aa;
+    --accent2:  #ff6b35;
+    --accent3:  #7c6af5;
+    --text:     #c9d1d9;
+    --muted:    #4a5568;
+    --green:    #39d353;
+    --red:      #f85149;
+    --gold:     #e3b341;
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: 'Space Mono', monospace;
+    min-height: 100vh;
+    overflow-x: hidden;
+  }
+
+  /* Grid background */
+  body::before {
+    content: '';
+    position: fixed; inset: 0;
+    background-image:
+      linear-gradient(rgba(0,212,170,.03) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(0,212,170,.03) 1px, transparent 1px);
+    background-size: 40px 40px;
+    pointer-events: none;
+    z-index: 0;
+  }
+
+  .wrapper { position: relative; z-index: 1; max-width: 1200px; margin: 0 auto; padding: 0 24px 60px; }
+
+  /* ── Header ── */
+  header {
+    padding: 40px 0 32px;
+    border-bottom: 1px solid var(--border);
+    margin-bottom: 40px;
+    display: flex;
+    align-items: center;
+    gap: 20px;
+  }
+  .logo {
+    width: 44px; height: 44px;
+    background: linear-gradient(135deg, var(--accent), var(--accent3));
+    border-radius: 10px;
+    display: flex; align-items: center; justify-content: center;
+    font-family: 'Syne', sans-serif;
+    font-weight: 800;
+    font-size: 18px;
+    color: #000;
+    flex-shrink: 0;
+  }
+  h1 {
+    font-family: 'Syne', sans-serif;
+    font-weight: 800;
+    font-size: clamp(22px, 4vw, 36px);
+    color: #fff;
+    letter-spacing: -1px;
+  }
+  h1 span { color: var(--accent); }
+  .tagline { font-size: 11px; color: var(--muted); margin-top: 4px; letter-spacing: 2px; text-transform: uppercase; }
+
+  /* ── Form card ── */
+  .card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 28px;
+    margin-bottom: 28px;
+  }
+  .card-title {
+    font-family: 'Syne', sans-serif;
+    font-size: 13px;
+    font-weight: 700;
+    letter-spacing: 3px;
+    text-transform: uppercase;
+    color: var(--accent);
+    margin-bottom: 20px;
+    display: flex; align-items: center; gap: 8px;
+  }
+  .card-title::before { content: '//'; color: var(--muted); }
+
+  .form-row { display: flex; gap: 12px; flex-wrap: wrap; align-items: flex-end; }
+
+  label { display: block; font-size: 11px; color: var(--muted); margin-bottom: 6px; letter-spacing: 1px; text-transform: uppercase; }
+
+  input[type="text"], select {
+    background: var(--bg);
+    border: 1px solid var(--border);
+    color: var(--text);
+    font-family: 'Space Mono', monospace;
+    font-size: 15px;
+    padding: 10px 14px;
+    border-radius: 8px;
+    outline: none;
+    transition: border-color .2s;
+  }
+  input[type="text"] { width: 180px; }
+  input[type="text"]:focus, select:focus { border-color: var(--accent); }
+  input[type="text"]::placeholder { color: var(--muted); }
+
+  .btn {
+    background: var(--accent);
+    color: #000;
+    font-family: 'Syne', sans-serif;
+    font-weight: 700;
+    font-size: 13px;
+    letter-spacing: 1px;
+    padding: 11px 28px;
+    border: none;
+    border-radius: 8px;
+    cursor: pointer;
+    transition: opacity .2s, transform .1s;
+    text-transform: uppercase;
+  }
+  .btn:hover { opacity: .88; }
+  .btn:active { transform: scale(.97); }
+  .btn:disabled { opacity: .4; cursor: not-allowed; }
+
+  /* ── Loader ── */
+  #loader {
+    display: none;
+    flex-direction: column;
+    align-items: center;
+    gap: 14px;
+    padding: 48px;
+    text-align: center;
+  }
+  .spinner {
+    width: 40px; height: 40px;
+    border: 3px solid var(--border);
+    border-top-color: var(--accent);
+    border-radius: 50%;
+    animation: spin .8s linear infinite;
+  }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .loader-text { font-size: 12px; color: var(--muted); animation: pulse 1.5s ease-in-out infinite; }
+  @keyframes pulse { 0%,100%{opacity:.4} 50%{opacity:1} }
+
+  /* ── Error ── */
+  .error-box {
+    display: none;
+    background: rgba(248,81,73,.08);
+    border: 1px solid var(--red);
+    border-radius: 8px;
+    padding: 16px;
+    color: var(--red);
+    font-size: 13px;
+    margin-bottom: 24px;
+  }
+
+  /* ── Results ── */
+  #results { display: none; }
+
+  .winner-banner {
+    background: linear-gradient(135deg, rgba(0,212,170,.1), rgba(124,106,245,.1));
+    border: 1px solid var(--accent);
+    border-radius: 12px;
+    padding: 24px 28px;
+    margin-bottom: 28px;
+    display: flex;
+    align-items: center;
+    gap: 20px;
+  }
+  .trophy { font-size: 36px; }
+  .winner-label { font-size: 11px; color: var(--accent); letter-spacing: 2px; text-transform: uppercase; }
+  .winner-name {
+    font-family: 'Syne', sans-serif;
+    font-weight: 800;
+    font-size: 28px;
+    color: #fff;
+  }
+  .winner-desc { font-size: 11px; color: var(--muted); margin-top: 2px; }
+
+  /* ── Metrics grid ── */
+  .models-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 16px; margin-bottom: 28px; }
+
+  .model-card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 20px;
+    transition: border-color .2s;
+  }
+  .model-card.best { border-color: var(--accent); }
+
+  .model-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px; }
+  .model-name { font-family: 'Syne', sans-serif; font-weight: 700; font-size: 16px; color: #fff; }
+  .badge {
+    font-size: 10px; font-weight: 700; letter-spacing: 1px;
+    padding: 3px 10px; border-radius: 20px; text-transform: uppercase;
+  }
+  .badge-best  { background: var(--accent);  color: #000; }
+  .badge-other { background: var(--border);  color: var(--muted); }
+
+  .metrics { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 10px; }
+  .metric { text-align: center; }
+  .metric-label { font-size: 10px; color: var(--muted); letter-spacing: 1px; text-transform: uppercase; margin-bottom: 4px; }
+  .metric-value { font-size: 18px; color: #fff; font-weight: 700; }
+  .metric-value.good { color: var(--green); }
+  .metric-value.bad  { color: var(--red); }
+
+  /* ── Chart ── */
+  .chart-card canvas { max-height: 380px; }
+
+  /* ── Prediction table ── */
+  .pred-section { margin-top: 28px; }
+  .pred-title {
+    font-family: 'Syne', sans-serif; font-size: 13px; font-weight: 700;
+    letter-spacing: 3px; text-transform: uppercase; color: var(--accent3);
+    margin-bottom: 14px; display: flex; align-items: center; gap: 8px;
+  }
+  .pred-title::before { content: '//'; color: var(--muted); }
+
+  .pred-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  .pred-table th { color: var(--muted); font-size: 10px; letter-spacing: 1px; text-transform: uppercase; padding: 8px 12px; text-align: left; border-bottom: 1px solid var(--border); }
+  .pred-table td { padding: 10px 12px; border-bottom: 1px solid rgba(30,45,61,.5); }
+  .pred-table tr:last-child td { border-bottom: none; }
+  .pred-table .day-col { color: var(--muted); }
+  .price-cell { font-weight: 700; color: #fff; }
+  .change-cell.up   { color: var(--green); }
+  .change-cell.down { color: var(--red); }
+
+  .section-title {
+    font-family: 'Syne', sans-serif;
+    font-size: 12px;
+    font-weight: 700;
+    letter-spacing: 3px;
+    text-transform: uppercase;
+    color: var(--muted);
+    margin-bottom: 16px;
+    padding-left: 4px;
+  }
+  .models-charts {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(340px, 1fr));
+    gap: 20px;
+    margin-bottom: 8px;
+  }
+  .chart-model-card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 20px;
+    transition: border-color .2s;
+  }
+  .chart-model-card.best-chart { border-color: var(--accent); }
+  .chart-model-header {
+    display: flex;
+    align-items: baseline;
+    gap: 10px;
+    margin-bottom: 14px;
+  }
+  .chart-model-name { font-family: 'Syne', sans-serif; font-weight: 700; font-size: 15px; }
+  .chart-model-sub  { font-size: 10px; color: var(--muted); letter-spacing: 1px; }
+  .chart-model-card canvas { max-height: 200px; }
+
+  @media (max-width: 600px) {
+    .form-row { flex-direction: column; }
+    input[type="text"] { width: 100%; }
+    .winner-banner { flex-direction: column; text-align: center; }
+  }
+</style>
+</head>
+<body>
+<div class="wrapper">
+
+  <header>
+    <div class="logo">SF</div>
+    <div>
+      <h1>Stock<span>Former</span></h1>
+      <div class="tagline">Informer · Autoformer · PatchTST — Comparaison & Prédiction</div>
+    </div>
+  </header>
+
+  <!-- Formulaire -->
+  <div class="card">
+    <div class="card-title">Paramètres</div>
+    <div class="form-row">
+      <div>
+        <label for="ticker">Symbole boursier</label>
+        <input type="text" id="ticker" placeholder="ex: AAPL, TSLA, MSFT" value="AAPL">
+      </div>
+      <div>
+        <label for="period">Historique</label>
+        <select id="period">
+          <option value="1y">1 an</option>
+          <option value="2y" selected>2 ans</option>
+          <option value="5y">5 ans</option>
+        </select>
+      </div>
+      <div>
+        <button class="btn" id="runBtn" onclick="runPipeline()">▶ Lancer l'analyse</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Loader -->
+  <div id="loader" class="card">
+    <div class="spinner"></div>
+    <div class="loader-text" id="loaderMsg">Téléchargement des données…</div>
+  </div>
+
+  <!-- Erreur -->
+  <div class="error-box" id="errorBox"></div>
+
+  <!-- Résultats -->
+  <div id="results">
+
+    <!-- Gagnant -->
+    <div id="syntheticBanner" style="display:none;background:rgba(227,179,65,.08);border:1px solid #e3b341;border-radius:10px;padding:12px 20px;margin-bottom:16px;color:#e3b341;font-size:12px;">
+      ⚠ <strong>Données simulées</strong> — yfinance inaccessible sur ce réseau. Les prix sont générés par une marche aléatoire réaliste à des fins d'illustration. Les modèles et métriques sont pleinement fonctionnels.
+    </div>
+    <div class="winner-banner" id="winnerBanner">
+      <div class="trophy">🏆</div>
+      <div>
+        <div class="winner-label">Meilleur modèle</div>
+        <div class="winner-name" id="winnerName">—</div>
+        <div class="winner-desc" id="winnerDesc">—</div>
+      </div>
+    </div>
+
+    <!-- Métriques des 3 modèles -->
+    <div class="models-grid" id="modelsGrid"></div>
+
+    <!-- Graphes individuels prédiction vs réel -->
+    <div class="section-title">PRÉDICTION VS RÉEL — TEST SET</div>
+    <div class="models-charts" id="modelsCharts">
+      <div class="chart-model-card" id="chartCard_Informer">
+        <div class="chart-model-header">
+          <span class="chart-model-name" style="color:#00d4aa">Informer</span>
+          <span class="chart-model-sub">Attention ProbSparse</span>
+        </div>
+        <canvas id="chart_Informer"></canvas>
+      </div>
+      <div class="chart-model-card" id="chartCard_Autoformer">
+        <div class="chart-model-header">
+          <span class="chart-model-name" style="color:#ff6b35">Autoformer</span>
+          <span class="chart-model-sub">Auto-Corrélation</span>
+        </div>
+        <canvas id="chart_Autoformer"></canvas>
+      </div>
+      <div class="chart-model-card" id="chartCard_PatchTST">
+        <div class="chart-model-header">
+          <span class="chart-model-name" style="color:#7c6af5">PatchTST</span>
+          <span class="chart-model-sub">Patches Transformer</span>
+        </div>
+        <canvas id="chart_PatchTST"></canvas>
+      </div>
+    </div>
+
+    <!-- Graphique prédiction future -->
+    <div class="card chart-card" style="margin-top:24px">
+      <div class="card-title">Prédictions futures — 10 prochains jours</div>
+      <canvas id="mainChart"></canvas>
+    </div>
+
+    <!-- Tableau de prédiction détaillé -->
+    <div class="pred-section card">
+      <div class="pred-title">Prédictions détaillées — 10 prochains jours</div>
+      <table class="pred-table" id="predTable">
+        <thead>
+          <tr>
+            <th>Jour</th>
+            <th>Informer</th>
+            <th>Autoformer</th>
+            <th>PatchTST</th>
+            <th>Meilleur (var.)</th>
+          </tr>
+        </thead>
+        <tbody id="predBody"></tbody>
+      </table>
+    </div>
+
+  </div><!-- /results -->
+
+</div><!-- /wrapper -->
+
+<script>
+let chartInstance = null;
+const modelCharts = {};
+
+const DESCRIPTIONS = {
+  Informer:   'Attention ProbSparse — O(L log L) — efficace sur longues séries',
+  Autoformer: 'Auto-Corrélation + décomposition tendance/saisonnalité',
+  PatchTST:   'Découpage en patches — représentation locale & globale',
+};
+
+const MODEL_COLORS = {
+  Informer:   '#00d4aa',
+  Autoformer: '#ff6b35',
+  PatchTST:   '#7c6af5',
+};
+
+async function runPipeline() {
+  const ticker = document.getElementById('ticker').value.trim().toUpperCase();
+  const period = document.getElementById('period').value;
+  if (!ticker) return;
+
+  // Reset UI
+  document.getElementById('results').style.display  = 'none';
+  document.getElementById('errorBox').style.display = 'none';
+  document.getElementById('loader').style.display   = 'flex';
+  document.getElementById('runBtn').disabled = true;
+
+  const msgs = [
+    'Téléchargement des données yfinance…',
+    'Entraînement Informer…',
+    'Entraînement Autoformer…',
+    'Entraînement PatchTST…',
+    'Comparaison des modèles…',
+  ];
+  let mi = 0;
+  const ticker_el = document.getElementById('loaderMsg');
+  const interval = setInterval(() => {
+    mi = (mi + 1) % msgs.length;
+    ticker_el.textContent = msgs[mi];
+  }, 4000);
+
+  try {
+    const resp = await fetch('/predict/', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ticker, period }),
+    });
+    const data = await resp.json();
+    clearInterval(interval);
+
+    if (!resp.ok) {
+      showError(data.error || 'Erreur inconnue.');
+      return;
+    }
+    renderResults(data);
+  } catch (e) {
+    clearInterval(interval);
+    showError('Impossible de joindre le serveur : ' + e.message);
+  } finally {
+    document.getElementById('loader').style.display = 'none';
+    document.getElementById('runBtn').disabled = false;
+  }
+}
+
+function showError(msg) {
+  const box = document.getElementById('errorBox');
+  box.textContent = '⚠ ' + msg;
+  box.style.display = 'block';
+}
+
+function renderResults(data) {
+  const { ticker, best_model, results, history, pred_len } = data;
+
+  // ── Gagnant
+  // Banner données synthétiques
+  document.getElementById('syntheticBanner').style.display = data.synthetic ? 'block' : 'none';
+  document.getElementById('winnerName').textContent = best_model;
+  document.getElementById('winnerDesc').textContent =
+    DESCRIPTIONS[best_model] + ' | ' + ticker;
+
+  // ── Métriques
+  const grid = document.getElementById('modelsGrid');
+  grid.innerHTML = '';
+  for (const [name, info] of Object.entries(results)) {
+    const isBest = name === best_model;
+    const m = info.metrics;
+    grid.innerHTML += `
+      <div class="model-card ${isBest ? 'best' : ''}">
+        <div class="model-header">
+          <div class="model-name" style="color:${MODEL_COLORS[name]}">${name}</div>
+          <div class="badge ${isBest ? 'badge-best' : 'badge-other'}">${isBest ? '✓ Meilleur' : 'Comparé'}</div>
+        </div>
+        <div class="metrics">
+          <div class="metric"><div class="metric-label">MAE</div><div class="metric-value">${m.MAE.toFixed(2)}</div></div>
+          <div class="metric"><div class="metric-label">RMSE</div><div class="metric-value">${m.RMSE.toFixed(2)}</div></div>
+          <div class="metric"><div class="metric-label">MAPE %</div><div class="metric-value ${m.MAPE < 5 ? 'good' : m.MAPE > 15 ? 'bad' : ''}">${m.MAPE.toFixed(2)}</div></div>
+        </div>
+        <div style="margin-top:12px;font-size:10px;color:var(--muted)">${DESCRIPTIONS[name]}</div>
+      </div>`;
+  }
+
+  // ── Graphes individuels prédiction vs réel
+  const CHART_OPTIONS = (color) => ({
+    responsive: true,
+    interaction: { mode: 'index', intersect: false },
+    plugins: {
+      legend: { labels: { color: '#c9d1d9', font: { family: 'Space Mono', size: 10 }, boxWidth: 18, padding: 12 } },
+      tooltip: {
+        backgroundColor: '#0d1117', borderColor: '#1e2d3d', borderWidth: 1,
+        titleColor: '#fff', bodyColor: '#c9d1d9',
+        callbacks: { label: c => ` ${c.dataset.label}: $${c.parsed.y !== null ? c.parsed.y.toFixed(2) : '—'}` }
+      }
+    },
+    scales: {
+      x: { ticks: { color: '#4a5568', font: { size: 9 }, maxTicksLimit: 8 }, grid: { color: 'rgba(30,45,61,.4)' } },
+      y: { ticks: { color: '#4a5568', font: { size: 9 }, callback: v => '$' + v.toFixed(0) }, grid: { color: 'rgba(30,45,61,.4)' } },
+    }
+  });
+
+  for (const [name, info] of Object.entries(results)) {
+    const n     = info.actual_curve.length;
+    const labels = Array.from({length: n}, (_, i) => `T${i+1}`);
+    const color  = MODEL_COLORS[name];
+
+    // Highlight meilleur modèle
+    document.getElementById('chartCard_' + name).classList.toggle('best-chart', name === best_model);
+
+    if (modelCharts[name]) modelCharts[name].destroy();
+    const ctx2 = document.getElementById('chart_' + name).getContext('2d');
+    modelCharts[name] = new Chart(ctx2, {
+      type: 'line',
+      data: {
+        labels,
+        datasets: [
+          {
+            label: 'Réel',
+            data: info.actual_curve,
+            borderColor: '#ffffff',
+            borderWidth: 1.5,
+            pointRadius: 0,
+            tension: 0.3,
+            fill: false,
+          },
+          {
+            label: name + ' (prédit)',
+            data: info.pred_curve,
+            borderColor: color,
+            borderWidth: 2,
+            pointRadius: 0,
+            tension: 0.3,
+            borderDash: [],
+            fill: false,
+          },
+        ]
+      },
+      options: CHART_OPTIONS(color),
+    });
+  }
+
+  // ── Graphique futur
+  const histDates  = history.dates;
+  const histPrices = history.prices;
+  const lastPrice  = histPrices[histPrices.length - 1];
+  const futureDates = Array.from({length: pred_len}, (_, i) => `J+${i+1}`);
+  const allLabels   = [...histDates, ...futureDates];
+  const pad = arr => [...Array(histPrices.length - 1).fill(null), lastPrice, ...arr];
+
+  const datasets = [
+    {
+      label: ticker + ' (historique)',
+      data: histPrices,
+      borderColor: '#fff',
+      backgroundColor: 'rgba(255,255,255,.04)',
+      fill: true,
+      borderWidth: 1.5,
+      pointRadius: 0,
+      tension: 0.3,
+    },
+    ...Object.entries(results).map(([name, info]) => ({
+      label: name,
+      data: pad(info.future),
+      borderColor: MODEL_COLORS[name],
+      borderWidth: name === best_model ? 2.5 : 1.5,
+      borderDash: name === best_model ? [] : [5, 3],
+      pointRadius: 0,
+      tension: 0.4,
+      fill: false,
+    })),
+  ];
+
+  if (chartInstance) chartInstance.destroy();
+  const ctx = document.getElementById('mainChart').getContext('2d');
+  chartInstance = new Chart(ctx, {
+    type: 'line',
+    data: { labels: allLabels, datasets },
+    options: {
+      responsive: true,
+      interaction: { mode: 'index', intersect: false },
+      plugins: {
+        legend: { labels: { color: '#c9d1d9', font: { family: 'Space Mono', size: 11 }, boxWidth: 24 } },
+        tooltip: {
+          backgroundColor: '#0d1117', borderColor: '#1e2d3d', borderWidth: 1,
+          titleColor: '#fff', bodyColor: '#c9d1d9',
+          callbacks: { label: ctx => ` ${ctx.dataset.label}: $${ctx.parsed.y !== null ? ctx.parsed.y.toFixed(2) : '—'}` }
+        }
+      },
+      scales: {
+        x: { ticks: { color: '#4a5568', font: { size: 10 }, maxTicksLimit: 12 }, grid: { color: 'rgba(30,45,61,.5)' } },
+        y: { ticks: { color: '#4a5568', font: { size: 10 }, callback: v => '$' + v.toFixed(0) }, grid: { color: 'rgba(30,45,61,.5)' } },
+      }
+    }
+  });
+
+  // ── Tableau prédictions
+  const tbody = document.getElementById('predBody');
+  tbody.innerHTML = '';
+  const bestFuture = results[best_model].future;
+  for (let i = 0; i < pred_len; i++) {
+    const ref   = i === 0 ? lastPrice : bestFuture[i - 1];
+    const val   = bestFuture[i];
+    const delta = ((val - ref) / ref * 100).toFixed(2);
+    const cls   = delta >= 0 ? 'up' : 'down';
+    const sign  = delta >= 0 ? '+' : '';
+
+    const row = Object.entries(results).map(([, info]) =>
+      `<td class="price-cell">$${info.future[i].toFixed(2)}</td>`).join('');
+
+    tbody.innerHTML += `
+      <tr>
+        <td class="day-col">Jour ${i + 1}</td>
+        ${row}
+        <td class="change-cell ${cls}">${sign}${delta}%</td>
+      </tr>`;
+  }
+
+  document.getElementById('results').style.display = 'block';
+}
+
+// Lancer avec Enter
+document.getElementById('ticker').addEventListener('keydown', e => {
+  if (e.key === 'Enter') runPipeline();
+});
+</script>
+</body>
+</html>
